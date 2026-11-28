@@ -1,8 +1,3 @@
-<!doctype html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>文件查詢</title>
 <script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
@@ -110,8 +105,6 @@ button{font:inherit}
 @media (max-width:980px){.body{grid-template-columns:150px 1fr 320px}}
 @media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
 </style>
-</head>
-<body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h7" stroke="currentColor" stroke-width="1.8"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-6-8-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
@@ -638,5 +631,3 @@ async function ask() {
 $('#ask').addEventListener('submit', e => { e.preventDefault(); ask(); });
 boot().catch(e => gate('啟動失敗', e.message));
 </script>
-</body>
-</html>
