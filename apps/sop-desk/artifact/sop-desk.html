@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>文件查詢</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<style>
+:root{
+  color-scheme: light;
+  --bg:#ffffff; --s1:#f8fafc; --s2:#e2e8f0;
+  --t1:#1e293b; --t2:#64748b;
+  --ac:#2563eb; --ac-weak:#dbeafe; --ac-soft:#eff6ff;
+  --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+  --warn-bg:#fffbeb; --warn-bd:#fde68a; --warn-t:#78350f;
+  --err-bg:#fef2f2; --err-bd:#fecaca; --err-t:#7f1d1d;
+  --r:8px;
+  --font:"Microsoft JhengHei UI","Noto Sans TC",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--t1);font-family:var(--font);font-size:14px;line-height:1.6}
+.ic{width:16px;height:16px;flex:none}
+.sr{position:absolute;opacity:0;width:1px;height:1px}
+button{font:inherit}
+:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+
+/* 開場閘門 */
+.gate{height:100%;display:flex;align-items:center;justify-content:center;padding:24px}
+.gate .box{max-width:460px;text-align:center}
+.gate h1{font-size:20px;margin:12px 0 6px}
+.gate p{color:var(--t2);margin:6px 0 16px}
+.gate ul{text-align:left;color:var(--t2);margin:0 0 18px;padding-left:20px}
+.logo{width:56px;height:56px;color:var(--ac)}
+
+.win{height:100%;display:grid;grid-template-rows:1fr 30px;position:relative}
+.body{display:grid;grid-template-columns:180px 1fr 380px;min-height:0}
+
+/* 歷史 */
+.side{border-right:1px solid var(--s2);background:var(--s1);padding:12px 8px;overflow:auto}
+.grp{color:var(--t2);font-size:12px;margin:10px 6px 4px}
+.item{display:flex;align-items:center;gap:4px;padding:6px 8px;border-radius:6px;cursor:pointer}
+.item .q{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item:hover,.item:focus-visible{background:#fff;box-shadow:0 0 0 1px var(--s2)}
+.item.on{background:var(--ac-soft);color:var(--ac)}
+.item .del{border:0;background:none;color:var(--t2);padding:2px;display:none;cursor:pointer;border-radius:4px}
+.item:hover .del,.item:focus-within .del{display:flex}
+.item .del:hover{color:var(--err);background:var(--err-bg)}
+
+/* 中欄 */
+.main{padding:16px 20px;overflow:auto;min-width:0}
+.ask{display:flex;gap:8px;align-items:center}
+.in{flex:1;border:1px solid #cbd5e1;border-radius:var(--r);padding:10px 12px;font:inherit;color:var(--t1);background:#fff}
+.in:focus{outline:2px solid #93c5fd;border-color:var(--ac)}
+.btn{border:1px solid var(--ac);background:var(--ac);color:#fff;border-radius:var(--r);padding:9px 16px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.ghost{background:#fff;color:var(--t1);border-color:var(--s2);font-weight:400;padding:5px 10px}
+.btn.ghost:hover{border-color:#cbd5e1}
+.toggle{display:flex;align-items:center;gap:8px;margin:10px 0 0;cursor:pointer;width:max-content}
+.toggle small{color:var(--t2)}
+.sw{width:34px;height:20px;border-radius:99px;background:#cbd5e1;position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sr:checked + .sw{background:var(--ac)}.sr:checked + .sw::after{left:16px}
+.sr:focus-visible + .sw{outline:2px solid #93c5fd;outline-offset:2px}
+.sr:disabled + .sw{opacity:.5}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.chip{border:1px solid var(--s2);border-radius:99px;padding:4px 12px;background:#fff;cursor:pointer}
+.chip:hover{border-color:var(--ac);color:var(--ac)}
+.empty-hint{text-align:center;color:var(--t2)}.pad{margin-top:90px}.hint-top{margin-top:48px}
+.ans{margin-top:16px;border:1px solid var(--s2);border-radius:10px;padding:14px 16px;background:#fff;font-size:15px;line-height:1.75}
+.ans .hd{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:6px;font-size:14px}
+.ans .hd .r{margin-left:auto}
+.body-text{white-space:pre-wrap}
+.cite{display:inline-block;background:var(--ac-soft);color:var(--ac);border:0;border-radius:4px;padding:0 5px;font-size:12px;font-weight:600;cursor:pointer;line-height:1.5}
+.cite.hl{background:var(--ac);color:#fff;outline:2px solid #93c5fd;outline-offset:1px}
+.src{margin-top:10px;padding-top:10px;border-top:1px dashed var(--s2);font-size:13px;line-height:1.6}
+.muted{color:var(--t2);font-size:12px}
+.wait{display:flex;align-items:flex-start;gap:10px}.wait .grow{flex:1}.wait b{display:block}
+.spin{width:16px;height:16px;border:2px solid var(--s2);border-top-color:var(--ac);border-radius:50%;margin-top:4px;flex:none;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.skel{height:10px;background:var(--s2);border-radius:4px;margin:8px 0}
+.info{margin-top:16px;border:1px solid var(--s2);border-radius:10px;padding:14px 16px;background:var(--s1)}
+.info .ic{vertical-align:-3px;color:var(--t2)}
+.banner{display:flex;align-items:center;gap:10px;border-radius:var(--r);padding:10px 12px;margin-top:16px;font-size:13.5px}
+.banner .btn{margin-left:auto}
+.banner.warn{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-t)}
+.banner.err{background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err-t)}
+
+/* 右欄 */
+.panel{border-left:1px solid var(--s2);padding:12px;overflow:auto;background:#fcfdfe;scroll-behavior:smooth}
+.panel h3{font-size:13px;margin:0 0 8px;color:var(--t2);font-weight:600;display:flex;justify-content:space-between}
+.card{border:1px solid var(--s2);border-radius:var(--r);padding:10px 12px;margin-bottom:8px;background:#fff;transition:box-shadow .2s,border-color .2s}
+.card.hl{border-color:var(--ac);box-shadow:0 0 0 3px var(--ac-soft)}
+.card .n{display:inline-block;min-width:22px;text-align:center;background:var(--s1);border:1px solid var(--s2);border-radius:4px;font-size:12px;margin-right:6px}
+.card .t{font-weight:600;font-size:13.5px}
+.card .meta{color:var(--t2);font-size:12px;margin:2px 0 6px}
+.card .x{font-size:14px;line-height:1.7;color:#334155;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card.open .x{display:block}
+.card .more{font-size:12px;color:var(--ac);background:none;border:0;padding:0;margin-top:4px;cursor:pointer}
+.lbl{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-t);border-radius:6px;padding:6px 10px;font-size:12.5px;margin-bottom:8px}
+
+/* 狀態列 */
+.status{display:flex;align-items:center;gap:18px;padding:0 14px;border-top:1px solid var(--s2);background:var(--s1);color:var(--t2);font-size:12px}
+.status .ver{margin-left:auto}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:5px}.dot.off{background:var(--err)}
+.stale{color:var(--warn)}
+.toast{position:absolute;right:400px;top:12px;background:var(--t1);color:#fff;border-radius:6px;padding:6px 12px;font-size:12.5px}
+[hidden]{display:none !important}
+@media (max-width:980px){.body{grid-template-columns:150px 1fr 320px}}
+@media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h7" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-6-8-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12h6M9 16h6" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></symbol>
+</svg>
+
+<section id="gate" class="gate" hidden>
+  <div class="box">
+    <svg class="logo"><use href="#i-book"/></svg>
+    <h1 id="gate-title">公司文件查詢</h1>
+    <p id="gate-text">載入中</p>
+    <ul id="gate-list" hidden>
+      <li>讀取本機知識庫：data/kb/sop-kb.db（只有公司文件）</li>
+      <li>執行本機程式：apps/sop-desk/engine.mjs（檢索與整理）</li>
+      <li>查詢紀錄存在：data/sop-desk/history.db</li>
+    </ul>
+    <div id="gate-actions"></div>
+  </div>
+</section>
+
+<div id="app" class="win" hidden>
+  <div class="body">
+    <nav class="side" aria-label="查詢歷史"><div id="history"></div></nav>
+    <main class="main">
+      <form id="ask" class="ask" autocomplete="off">
+        <input id="q" class="in" maxlength="500" placeholder="輸入問題，按 Enter 送出" aria-label="問題">
+        <button id="go" class="btn" type="submit"><svg class="ic"><use href="#i-send"/></svg>查詢</button>
+      </form>
+      <label class="toggle"><input id="raw" type="checkbox" class="sr"><span class="sw" aria-hidden="true"></span>只看原文 <small id="raw-hint">開啟後不產生整理答案，只列原文段落</small></label>
+      <div id="result"></div>
+    </main>
+    <aside class="panel" id="panel" aria-label="原文段落">
+      <h3><span>原文段落</span><span id="panel-count"></span></h3>
+      <div id="cards"><div class="empty-hint pad">送出問題後顯示</div></div>
+    </aside>
+  </div>
+  <footer class="status" id="status"><span>讀取狀態中</span></footer>
+  <div id="toast" class="toast" hidden></div>
+</div>
+
+<script id="core">
+// 純函式：不碰 DOM、不碰 claude。node 測試會抽出這段跑（tests/test-sop-desk-page.mjs）。
+(function () {
+  const ascii = s => String(s).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const docLabel = s => `${s.title}${s.version ? ` ${s.version}` : ''}${s.date ? `（${s.date}）` : ''}`;
+  const dept = c => (String(c || '').split('｜')[0] || '').replace(/[()（）]/g, '');
+  /** where node 的輸出取第一個 node.exe */
+  const pickNode = out => String(out || '').split(/\r?\n/).map(s => s.trim()).find(s => /node(\.exe)?$/i.test(s)) || null;
+  /** 一段 stdout 緩衝切成完整行與剩下的半行 */
+  function splitLines(buf) {
+    const lines = buf.split('\n');
+    const rest = lines.pop();
+    return { lines: lines.filter(l => l.trim()), rest };
+  }
+  /** 答案文字切成文字段與 [n] 引用 */
+  function splitCites(text) {
+    return String(text).split(/(\[\d+\])/).filter(p => p !== '').map(p => {
+      const m = /^\[(\d+)\]$/.exec(p);
+      return m ? { cite: Number(m[1]), text: p } : { text: p };
+    });
+  }
+  const copyText = (answer, sources) => `${answer}\n\n出處\n${sources.map(s => `[${s.n}] ${docLabel(s)}`).join('\n')}\n內容以原檔為準`;
+  /** 歷史依本機日期分「今天／昨天／更早」 */
+  function groupHistory(items, now = new Date()) {
+    const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const today = ymd(now);
+    const y = ymd(new Date(now.getTime() - 86400000));
+    const groups = [];
+    for (const it of items) {
+      const d = String(it.created_at || '').slice(0, 10);
+      const g = d === today ? '今天' : d === y ? '昨天' : '更早';
+      let grp = groups.find(x => x.name === g);
+      if (!grp) groups.push(grp = { name: g, items: [] });
+      grp.items.push(it);
+    }
+    return groups;
+  }
+  /** 知識庫匯出時間顯示與是否過期（超過 14 天） */
+  function kbAge(iso, now = Date.now()) {
+    if (!iso) return { text: '匯出時間未知', stale: false };
+    const d = new Date(iso);
+    const p = n => String(n).padStart(2, '0');
+    return { text: `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())} 匯出`, stale: (now - d) / 86400000 > 14 };
+  }
+  /** sample 錯誤碼分類（install-as-app-standard 第 6 節） */
+  function sampleErrorKind(code) {
+    if (code === 'cancelled') return 'cancelled';
+    if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled'].includes(code)) return 'off';
+    if (code === 'rate_limited') return 'rate';
+    if (code === 'session_expired') return 'login';
+    return 'other';
+  }
+  globalThis.Core = { ascii, docLabel, dept, pickNode, splitLines, splitCites, copyText, groupHistory, kbAge, sampleErrorKind };
+})();
+</script>
+
+<script type="module">
+const APP = {
+  id: 'sop-desk',
+  version: '1.0.0',
+  root: 'C:/Ted/Projects/devtools/linebot-framework',
+  engine: 'apps/sop-desk/engine.mjs',
+  win: { width: 1180, height: 760, minWidth: 900, minHeight: 560 },
+};
+const C = globalThis.Core;
+const $ = s => document.querySelector(s);
+const EXAMPLES = ['SQL 要怎麼防注入', '請假要走什麼流程', '基準文件的檔案命名原則'];
+const state = { current: null, busy: false, timer: null, ctl: null, sampleOff: false, health: null };
+let desktop = null, sample = null, NODE = null;
+
+// ── 小工具 ──
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== '') e.append(k.nodeType ? k : String(k));
+  return e;
+}
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('class', 'ic');
+  const u = document.createElementNS(ns, 'use');
+  u.setAttribute('href', `#${id}`);
+  s.append(u);
+  return s;
+}
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.hidden = true; }, 1800);
+}
+function drawIcon() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+  g.fillStyle = '#2563eb'; rr(0, 0, 256, 256, 56); g.fill();
+  g.fillStyle = '#ffffff'; rr(68, 48, 116, 152, 16); g.fill();
+  g.fillStyle = '#dbeafe'; rr(68, 184, 116, 24, 12); g.fill();
+  g.fillStyle = '#2563eb'; rr(92, 76, 68, 10, 5); g.fill();
+  g.fillStyle = '#93c5fd'; rr(92, 98, 50, 10, 5); g.fill();
+  g.strokeStyle = '#2563eb'; g.lineWidth = 10; g.beginPath(); g.arc(150, 150, 23, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 11; g.lineCap = 'round'; g.beginPath(); g.moveTo(167, 167); g.lineTo(188, 188); g.stroke();
+  return c.toDataURL('image/png');
+}
+
+// ── 本機引擎（spawn、stdin JSON、stdout NDJSON） ──
+const queue = [];
+let running = false;
+function runEngine(cmd, payload = {}, { timeoutMs = 60000 } = {}) {
+  return new Promise((resolve, reject) => {
+    queue.push({ cmd, payload, timeoutMs, resolve, reject });
+    pump();
+  });
+}
+function pump() {
+  if (running || !queue.length) return;
+  running = true;
+  const job = queue.shift();
+  spawnEngine(job).then(job.resolve, job.reject).finally(() => { running = false; pump(); });
+}
+function spawnEngine({ cmd, payload, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const child = desktop.childProcess.spawn(NODE, [APP.engine, cmd], { cwd: APP.root });
+    let buf = '', err = '', last = null, done = false;
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); fn(v); };
+    const fail = (code, message) => finish(reject, Object.assign(new Error(message), { code }));
+    const timer = setTimeout(() => { child.kill().catch(() => {}); fail('TIMEOUT', '本機程式逾時'); }, timeoutMs);
+    child.stdout.on('data', chunk => {
+      const { lines, rest } = C.splitLines(buf + chunk);
+      buf = rest;
+      for (const line of lines) { try { last = JSON.parse(line); } catch { /* 不是事件 */ } }
+    });
+    child.stderr.on('data', c => { err += c; });
+    child.on('error', e => fail('SPAWN', `本機程式啟動失敗：${e.message}`));
+    child.on('close', () => {
+      if (buf.trim()) { try { last = JSON.parse(buf); } catch { /* */ } }
+      if (last?.type === 'result') return finish(resolve, last.data);
+      if (last?.type === 'error') return fail(last.code || 'ENGINE', last.message);
+      fail('ENGINE', `本機程式沒有回結果：${err.slice(0, 200)}`);
+    });
+    child.stdin.write(C.ascii(JSON.stringify(payload))).then(() => child.stdin.end()).catch(() => {});
+  });
+}
+async function findNode() {
+  try {
+    const r = await desktop.childProcess.exec('where node', { timeout: 5000 });
+    const p = C.pickNode(r.stdout);
+    if (p) return p;
+  } catch { /* 改用預設路徑 */ }
+  try { await desktop.fs.stat('C:/Program Files/nodejs/node.exe'); return 'C:/Program Files/nodejs/node.exe'; } catch { return null; }
+}
+
+// ── 開場閘門 ──
+function gate(title, text, actions = [], showList = false) {
+  $('#app').hidden = true;
+  $('#gate').hidden = false;
+  $('#gate-title').textContent = title;
+  $('#gate-text').textContent = text;
+  $('#gate-list').hidden = !showList;
+  $('#gate-actions').replaceChildren(...actions);
+}
+async function boot() {
+  desktop = await claude.use('desktop');
+  if (!desktop?.fs) {
+    const st = desktop ? await desktop.install.state().catch(() => 'unavailable') : 'unavailable';
+    if (st === 'available') {
+      const b = el('button', { class: 'btn', type: 'button' }, '安裝成 app');
+      b.addEventListener('click', () => desktop.install.request().catch(e => toast(e.message)));
+      return gate('公司文件查詢', '這是桌面 App，要先安裝才能讀本機的知識庫。', [b]);
+    }
+    if (st === 'installed') return gate('公司文件查詢', '已經安裝了，請從開始選單或桌面捷徑開啟「文件查詢」。');
+    return gate('公司文件查詢', '請在 Claude 桌面版開這個頁面，從選單選 Install as app。');
+  }
+  desktop.app.dock.setIcon(drawIcon()).catch(console.error);
+  desktop.window.setOptions(APP.win).catch(console.error);
+  await checkPermission();
+}
+async function checkPermission() {
+  const perm = await desktop.permissions.state('full-access').catch(() => 'unavailable');
+  if (perm === 'granted') return start();
+  if (perm === 'prompt') {
+    const b = el('button', { class: 'btn', type: 'button' }, '允許存取');
+    b.addEventListener('click', async () => {
+      try { await desktop.permissions.request(['full-access']); } catch (e) { toast(e.message); }
+      checkPermission();
+    });
+    return gate('需要存取這台電腦', '這個 App 只會做下面三件事：', [b], true);
+  }
+  if (perm === 'denied') {
+    const b = el('button', { class: 'btn', type: 'button' }, '開啟權限設定');
+    b.addEventListener('click', async () => { await desktop.permissions.manage().catch(e => toast(e.message)); checkPermission(); });
+    return gate('存取權限被關掉了', '沒有存取權限就讀不到本機知識庫。', [b], true);
+  }
+  const b = el('button', { class: 'btn ghost', type: 'button', onclick: () => checkPermission() }, icon('i-retry'), '重新檢查');
+  return gate('權限狀態還沒就緒', '桌面版可能正在登入或切換組織，稍候再檢查。', [b]);
+}
+
+// ── 主畫面 ──
+async function start() {
+  $('#gate').hidden = true;
+  $('#app').hidden = false;
+  NODE = await findNode();
+  if (!NODE) {
+    $('#result').replaceChildren(el('div', { class: 'banner err' }, icon('i-warn'), '找不到 Node.js：請確認已安裝 C:/Program Files/nodejs/node.exe'));
+    return;
+  }
+  sample = await claude.use('sample');
+  if (!sample) setSampleOff();
+  showEmpty();
+  loadStatus();
+  loadHistory();
+  $('#q').focus();
+}
+function setSampleOff() {
+  state.sampleOff = true;
+  $('#raw').checked = true;
+  $('#raw').disabled = true;
+  $('#raw-hint').textContent = '沒有允許使用 Claude，目前只能看原文';
+}
+async function loadStatus() {
+  const bar = $('#status');
+  const ver = el('span', { class: 'ver' }, `v${APP.version}`);
+  try {
+    const h = state.health = await runEngine('health');
+    const age = C.kbAge(h.kb.exportedAt);
+    bar.replaceChildren(
+      el('span', { class: age.stale ? 'stale' : null }, h.kb.disabled ? `知識庫停用：${h.kb.disabled}` : `知識庫 ${h.kb.count.toLocaleString()} 段・${age.text}${age.stale ? '（超過兩週，記得同步）' : ''}`),
+      el('span', {}, el('span', { class: `dot${h.ollama ? '' : ' off'}` }), h.ollama ? 'Ollama 可用' : 'Ollama 無法連線'),
+      el('span', {}, el('span', { class: `dot${state.sampleOff ? ' off' : ''}` }), state.sampleOff ? 'Claude 未允許' : 'Claude：桌面版帳號'),
+      ver,
+    );
+  } catch (e) {
+    bar.replaceChildren(el('span', {}, el('span', { class: 'dot off' }), e.message), ver);
+  }
+}
+
+// ── 歷史 ──
+async function loadHistory() {
+  let items = [];
+  try { items = (await runEngine('history-list')).items; } catch (e) { toast(e.message); }
+  const kids = [];
+  for (const g of C.groupHistory(items)) {
+    kids.push(el('div', { class: 'grp' }, g.name));
+    for (const it of g.items) {
+      const del = el('button', { class: 'del', type: 'button', title: '刪除這筆', 'aria-label': `刪除：${it.question}` }, icon('i-del'));
+      del.addEventListener('click', e => { e.stopPropagation(); removeHistory(it.id); });
+      const row = el('div', { class: `item${state.current === it.id ? ' on' : ''}`, tabindex: '0', role: 'button', title: it.question }, el('span', { class: 'q' }, it.question), del);
+      row.addEventListener('click', () => openHistory(it.id));
+      row.addEventListener('keydown', e => {
+        if (e.key === 'Enter') openHistory(it.id);
+        if (e.key === 'Delete') removeHistory(it.id);
+      });
+      kids.push(row);
+    }
+  }
+  if (!kids.length) kids.push(el('div', { class: 'muted' }, '還沒有查詢紀錄'));
+  $('#history').replaceChildren(...kids);
+}
+async function removeHistory(id) {
+  try { await runEngine('history-remove', { id }); } catch (e) { toast(e.message); return; }
+  if (state.current === id) { state.current = null; showEmpty(); }
+  loadHistory();
+}
+async function openHistory(id) {
+  if (state.busy) return;
+  try {
+    const h = await runEngine('history-get', { id });
+    state.current = id;
+    $('#q').value = h.question;
+    if (h.status === 'answered') { renderCards(h.hits); renderAnswer({ answer: h.answer, sources: h.sources, durationMs: h.duration_ms }); }
+    else if (h.status === 'raw') { renderCards(h.hits); renderRawInfo(h.hits.length); }
+    else if (h.status === 'not_found') {
+      // 過了門檻卻沒答 = Claude 判斷不足以回答（存的是檢索段落）；沒過門檻 = 存的是最接近的段落
+      const byModel = h.top_cosine != null && h.top_cosine >= 0.62;
+      if (byModel) { renderCards(h.hits); renderNotFound([], true); } else renderNotFound(h.hits, false);
+    }
+    else { renderCards(h.hits); renderError(h.error || '這題當時沒有回答成功', h.question); }
+    loadHistory();
+  } catch (e) { toast(e.message); }
+}
+
+// ── 右欄段落 ──
+function card(h, label) {
+  const c = el('div', { class: 'card', 'data-id': String(h.id) });
+  const more = el('button', { class: 'more', type: 'button' }, '展開全文');
+  more.addEventListener('click', () => {
+    c.classList.toggle('open');
+    more.textContent = c.classList.contains('open') ? '收合' : '展開全文';
+  });
+  const text = h.content.split('\n').slice(1).join('\n').trim();
+  c.append(
+    label != null ? el('span', { class: 'n' }, String(label)) : '',
+    el('span', { class: 't' }, `${h.title}${h.version ? ` ${h.version}` : ''}`),
+    el('div', { class: 'meta' }, [h.date, C.dept(h.category)].filter(Boolean).join('・')),
+    el('div', { class: 'x' }, text || h.content),
+    more,
+  );
+  return c;
+}
+function renderCards(hits, { numbered = true, note } = {}) {
+  $('#panel-count').textContent = hits.length ? `${hits.length} 段` : '';
+  const kids = [];
+  if (note) kids.push(el('div', { class: 'lbl' }, note));
+  for (const h of hits) kids.push(card(h, numbered ? h.docN : null));
+  if (!hits.length) kids.push(el('div', { class: 'empty-hint pad' }, note ? '沒有相近段落' : '沒有段落'));
+  $('#cards').replaceChildren(...kids);
+  $('#panel').scrollTop = 0;
+}
+function relabelCards(sources) {
+  const map = new Map();
+  for (const s of sources) for (const id of s.hitIds) map.set(String(id), s.n);
+  for (const c of document.querySelectorAll('#cards .card')) {
+    const n = c.querySelector('.n');
+    if (n) n.textContent = map.has(c.dataset.id) ? String(map.get(c.dataset.id)) : '·';
+  }
+}
+function focusSource(s, btn) {
+  document.querySelectorAll('.cite.hl,.card.hl').forEach(e => e.classList.remove('hl'));
+  btn?.classList.add('hl');
+  let first = null;
+  for (const id of s.hitIds) {
+    const c = document.querySelector(`#cards .card[data-id="${CSS.escape(String(id))}"]`);
+    if (!c) continue;
+    c.classList.add('hl', 'open');
+    const more = c.querySelector('.more');
+    if (more) more.textContent = '收合';
+    first ||= c;
+  }
+  first?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+// ── 中欄 ──
+function stopTimer() { clearInterval(state.timer); state.timer = null; }
+function showEmpty() {
+  stopTimer();
+  const chips = EXAMPLES.map(t => {
+    const b = el('button', { class: 'chip', type: 'button' }, t);
+    b.addEventListener('click', () => { $('#q').value = t; ask(); });
+    return b;
+  });
+  $('#result').replaceChildren(
+    el('div', { class: 'chips' }, chips),
+    el('div', { class: 'empty-hint hint-top' }, '先找出最相關的 6 段公司文件，再由 Claude 整理成答案並附出處'),
+  );
+  $('#cards').replaceChildren(el('div', { class: 'empty-hint pad' }, '送出問題後顯示'));
+  $('#panel-count').textContent = '';
+}
+function renderWaiting(n) {
+  const sec = el('span', {}, '0');
+  const stop = el('button', { class: 'btn ghost', type: 'button' }, icon('i-stop'), '停止');
+  stop.addEventListener('click', () => state.ctl?.abort());
+  $('#result').replaceChildren(el('div', { class: 'ans' },
+    el('div', { class: 'wait' }, el('span', { class: 'spin' }),
+      el('div', { class: 'grow' }, el('b', {}, `已找到 ${n} 段原文，可以先在右邊閱讀`), el('span', { class: 'muted' }, '正在整理答案・已等 ', sec, ' 秒')),
+      stop),
+    el('div', { class: 'skel' }), el('div', { class: 'skel' }), el('div', { class: 'skel' }),
+  ));
+  const t0 = Date.now();
+  stopTimer();
+  state.timer = setInterval(() => { sec.textContent = String(Math.floor((Date.now() - t0) / 1000)); }, 500);
+}
+function renderAnswer({ answer, sources, durationMs }) {
+  stopTimer();
+  const body = el('div', { class: 'body-text' });
+  for (const part of C.splitCites(answer)) {
+    const s = part.cite && sources.find(x => x.n === part.cite);
+    if (s) {
+      const b = el('button', { class: 'cite', type: 'button', title: C.docLabel(s) }, part.text);
+      b.addEventListener('click', () => focusSource(s, b));
+      body.append(b);
+    } else body.append(part.text);
+  }
+  const copy = el('button', { class: 'btn ghost r', type: 'button' }, icon('i-copy'), '複製（含出處）');
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(C.copyText(answer, sources)); toast('已複製答案與出處'); } catch { toast('複製失敗'); }
+  });
+  $('#result').replaceChildren(el('div', { class: 'ans' },
+    el('div', { class: 'hd' }, '答案', durationMs ? el('span', { class: 'muted' }, `${(durationMs / 1000).toFixed(1)} 秒`) : '', copy),
+    body,
+    el('div', { class: 'src' }, sources.map(s => el('div', {}, `[${s.n}] ${C.docLabel(s)}`)), el('div', { class: 'muted' }, '內容以原檔為準')),
+  ));
+  relabelCards(sources);
+}
+function renderRawInfo(n) {
+  stopTimer();
+  const msg = state.sampleOff ? ` 找到 ${n} 段原文，列在右邊。` : ` 找到 ${n} 段原文，列在右邊。要 Claude 整理成答案，關掉「只看原文」再按查詢。`;
+  $('#result').replaceChildren(el('div', { class: 'info' }, icon('i-doc'), msg));
+}
+function renderNotFound(nearest, byModel) {
+  stopTimer();
+  $('#result').replaceChildren(el('div', { class: 'info' },
+    el('b', {}, '文件裡找不到足以回答的內容'),
+    el('div', { class: 'muted' }, byModel ? 'Claude 看過右邊的段落，判斷不足以回答。可以展開看看，或換個說法再問。' : '右邊是可能相關的段落，可以展開看看；或換個說法再問。'),
+  ));
+  if (!byModel) renderCards(nearest, { numbered: false, note: '可能相關，但不足以回答這個問題' });
+}
+function renderError(msg, q) {
+  stopTimer();
+  const retry = el('button', { class: 'btn ghost', type: 'button' }, icon('i-retry'), '再試一次');
+  retry.addEventListener('click', () => { $('#q').value = q; ask(); });
+  $('#result').replaceChildren(el('div', { class: 'banner warn' }, icon('i-warn'), `${msg}。找到的原文段落在右邊。`, retry));
+}
+function renderFatal(msg) {
+  stopTimer();
+  const retry = el('button', { class: 'btn ghost', type: 'button' }, icon('i-retry'), '重試');
+  retry.addEventListener('click', () => { loadStatus(); ask(); });
+  $('#result').replaceChildren(el('div', { class: 'banner err' }, icon('i-warn'), `無法查詢文件：${msg}`, retry));
+  $('#cards').replaceChildren(el('div', { class: 'empty-hint pad' }, '無法查詢'));
+  $('#panel-count').textContent = '';
+}
+
+// ── 查詢 ──
+const SAMPLE_MSG = {
+  rate: 'Claude 額度或次數到上限，稍後再試',
+  login: '請在 Claude 桌面版重新登入',
+  other: 'Claude 這次沒有回答成功',
+};
+async function ask() {
+  const q = $('#q').value.trim();
+  if (state.busy) return;
+  if (q.length < 4) { toast('問題請寫 4 個字以上'); return; }
+  const raw = $('#raw').checked || state.sampleOff;
+  state.busy = true;
+  $('#go').disabled = true;
+  try {
+    const r = await runEngine('ask', { q, raw });
+    if (r.status === 'not_found') { state.current = r.id; renderNotFound(r.nearest, false); return; }
+    if (r.status === 'raw') { state.current = r.id; renderCards(r.hits); renderRawInfo(r.hits.length); return; }
+
+    renderCards(r.hits);
+    renderWaiting(r.hits.length);
+    const cosines = Object.fromEntries(r.hits.map(h => [h.id, h.cosine]));
+    const base = { q, hitIds: r.hitIds, cosines, topCosine: r.topCosine };
+    const t0 = Date.now();
+    state.ctl = new AbortController();
+    let text;
+    try {
+      ({ text } = await sample(r.prompt, { modelTier: 'quick', signal: state.ctl.signal }));
+    } catch (e) {
+      const kind = C.sampleErrorKind(e?.code);
+      if (kind === 'cancelled') { stopTimer(); $('#result').replaceChildren(el('div', { class: 'info' }, '已停止。右邊是找到的原文段落。')); return; }
+      if (kind === 'off') {
+        setSampleOff();
+        loadStatus();
+        $('#result').replaceChildren(el('div', { class: 'banner warn' }, icon('i-warn'), '沒有允許使用 Claude，目前只能看原文。右邊是找到的段落。'));
+        return;
+      }
+      const msg = SAMPLE_MSG[kind];
+      const f = await runEngine('finish', { ...base, durationMs: Date.now() - t0, error: { kind: e?.code || 'error', message: msg } });
+      state.current = f.id;
+      renderError(msg, q);
+      return;
+    } finally {
+      state.ctl = null;
+    }
+    const f = await runEngine('finish', { ...base, durationMs: Date.now() - t0, raw: text });
+    state.current = f.id;
+    if (f.status === 'answered') renderAnswer({ answer: f.answer, sources: f.sources, durationMs: Date.now() - t0 });
+    else if (f.status === 'not_found') renderNotFound([], true);
+    else renderError('Claude 這次沒有回答成功', q);
+  } catch (e) {
+    renderFatal(e.message);
+    loadStatus();
+  } finally {
+    state.busy = false;
+    $('#go').disabled = false;
+    loadHistory();
+  }
+}
+
+$('#ask').addEventListener('submit', e => { e.preventDefault(); ask(); });
+boot().catch(e => gate('啟動失敗', e.message));
+</script>
+</body>
+</html>
