@@ -18,53 +18,21 @@ import { answer as runAnswer } from '../../plugins/sop/answer.js';
 import { createClaudeCli } from './claude-cli.mjs';
 import { checkRequest, createRateLimit } from './guard.mjs';
 import { openHistory } from './history.mjs';
+import { hitsToDto, splitAnswer, validQuestion } from './core.mjs';
+
+export { hitsToDto, splitAnswer };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
 export const PORT = Number(process.env.SOP_DESK_PORT || 4790);
 const PUBLIC = join(HERE, 'public');
 const IDLE_MS = 30 * 60 * 1000;
-const Q_MIN = 4;
-const Q_MAX = 500;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon',
 };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-
-// ── 資料轉換 ──────────────────────────────────────────
-const docKey = h => `${h.header.docName}|${h.header.version}`;
-
-/** 段落轉成給前端的格式；docN = 送給模型時的文件編號（同 answer.js groupByDoc 的順序） */
-export function hitsToDto(hits) {
-  const order = new Map();
-  return hits.map(h => {
-    if (!order.has(docKey(h))) order.set(docKey(h), order.size + 1);
-    return {
-      id: h.id, docN: order.get(docKey(h)), title: h.header.title, version: h.header.version, date: h.header.date,
-      category: h.header.category, isIndex: h.header.isIndex, cosine: Number(h.cosine.toFixed(3)), content: h.content,
-    };
-  });
-}
-
-/** answer.js 的 LINE 版格式拆成正文＋出處清單（出處對到右欄段落 id） */
-export function splitAnswer(text, cited, dtoHits) {
-  let body = String(text || '').replace(/^文件問答\n/, '');
-  const cut = body.indexOf('\n\n出處\n');
-  if (cut >= 0) body = body.slice(0, cut);
-  const sources = (cited || []).map((docN, i) => {
-    const hs = dtoHits.filter(h => h.docN === docN);
-    return { n: i + 1, docN, title: hs[0]?.title || '', version: hs[0]?.version || '', date: hs[0]?.date || '', hitIds: hs.map(h => h.id) };
-  });
-  return { body: body.trim(), sources };
-}
-
-function validQuestion(q) {
-  const s = String(q || '').trim();
-  if (s.length < Q_MIN || s.length > Q_MAX) return { error: `問題請寫 ${Q_MIN}～${Q_MAX} 字` };
-  return { q: s };
-}
 
 // ── App ───────────────────────────────────────────────
 /**
