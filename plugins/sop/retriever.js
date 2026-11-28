@@ -215,9 +215,19 @@ export function createRetriever({ dbPath, embed, minCosine = 0.6, topK = 6, perD
     return { status: 'ok', hits, topCosine };
   }
 
+  /** 依段落 id 取回（自用 App 兩段式流程用：先檢索、問完 Claude 再取回原段落做後處理） */
+  function getByIds(ids) {
+    maybeReload();
+    const byId = new Map(chunks.map(c => [c.id, c]));
+    return ids.map(id => byId.get(Number(id)))
+      .filter(Boolean)
+      .map(c => ({ id: c.id, scope: c.scope, content: c.content, header: c.header }));
+  }
+
   return {
     load,
     maybeReload,
+    getByIds,
     selfCheck,
     search,
     get size() { return chunks.length; },
