@@ -1601,7 +1601,7 @@ async function doShare(chatId, userId, p, mode, say) {
   const msgs = share.eventMessages(p.event);
   if (mode === 'push') {
     try {
-      await lineApi.push(p.target.id, msgs);
+      await lineApi.push(p.target.id, msgs, { source: 'xiaoshuai:share-push', allowGroup: true }); // TED 回「推」、已看過會扣幾則
     } catch (err) {
       console.warn(`[xiaoshuai-share] 推播失敗：${err.message}`);
       return say(`推播失敗了：${String(err.message).slice(0, 80)}`);
@@ -2044,6 +2044,7 @@ async function ask(chatId, mode, { trigger, transcript, allowChimeIn = true, lon
   const fitness = dm && coach.ready() && coach.aboutFitness(chatId, trigger?.text) ? coach.fitnessSection(chatId) : '';
   // 小卡：問題命中標題或關鍵字才帶原文全文（TED 親自給的，視為可信，不算上網）
   const kbRows = replying ? kb.match(trigger?.text, kb.recentTitles(chatId)) : [];
+  const llmT0 = Date.now();
   const res = await llm.generate({
     withMeta: true,
     system: PERSONA,
@@ -2059,6 +2060,8 @@ async function ask(chatId, mode, { trigger, transcript, allowChimeIn = true, lon
         : { model: 'sonnet', effort: 'medium', webSearch: { maxUses: SEARCH_MAX_USES }, webFetch: { maxUses: FETCH_MAX_USES }, timeoutMs: llmTimeout(trigger?.ts) })
       : {}),
   });
+  // 回覆速度（2026-12-02）：AI 花多久、有沒有上網，日後查「小帥怎麼回這麼慢」用
+  console.log(`[xiaoshuai] ${chatId.slice(0, 8)} llm ${Date.now() - llmT0}ms mode=${mode}${replying ? (long ? ' long' : ' reply') : ' judge'} web=${(res.searches || 0) + (res.fetches || 0)}`);
   const parsed = parseReply(res.text, mode);
   parsed.tripCtx = tripCtx;
   parsed.kbRows = kbRows;
@@ -2117,6 +2120,14 @@ function holdAnswer(chatId, text, msgs = [], { keepMs = null } = {}) {
   // 只留最新幾則
   db.run('DELETE FROM held_answers WHERE chat_id = ? AND id NOT IN (SELECT id FROM held_answers WHERE chat_id = ? ORDER BY id DESC LIMIT ?)', chatId, chatId, HOLD_MAX);
   return r?.lastInsertRowid;
+}
+/**
+ * 給別的 plugin 用（2026-12-02，妞揪群通知）：排進那群「下一個人講話時」的免費回覆，不推播。
+ * 不管那群有沒有開小帥（沒開的群由 onIdleReply 貼出）；回 held id，小帥沒資料庫回 null
+ */
+export function queueFreeReply(chatId, text, keepMs = null) {
+  if (!db || !chatId || !String(text || '').trim()) return null;
+  return holdAnswer(chatId, String(text), [], { keepMs });
 }
 // 過期：有到期時間的看到期時間，沒有的照 12 小時
 const HELD_EXPIRED = '(expires_at IS NOT NULL AND expires_at <= ?) OR (expires_at IS NULL AND at <= ?)';

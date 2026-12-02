@@ -9,6 +9,8 @@
  * 5. 啟動 Express server
  */
 
+// 一定要第一個 import：之後所有 console 輸出都帶台灣時間（2026-12-02）
+import { rotateLog } from './core/console-stamp.js';
 import express from 'express';
 import { readFileSync, writeFileSync } from 'fs';
 import { resolve, dirname } from 'path';
@@ -17,6 +19,7 @@ import { createRouter } from './core/router.js';
 import { idleAllowed, idleEvent, runIdleHooks } from './core/idle-reply.js';
 import { createLineAPI } from './core/line-api.js';
 import { attachReplyExtras } from './core/reply-extras.js';
+import { attachPushGuard } from './core/push-guard.js';
 import { createScheduler } from './core/scheduler.js';
 import { createWebhookHandler } from './core/webhook.js';
 import { createEventDedup } from './core/event-dedup.js';
@@ -91,6 +94,11 @@ async function main() {
   // 初始化核心
   // 所有回覆都經過 reply-extras：到期提醒等排著的東西併進下一次免費回覆，不推播
   const lineApi = attachReplyExtras(createLineAPI(config.line.channelAccessToken));
+  // 推播記帳＋上限（2026-12-02）：每則推播記來源與扣幾則；群組大推播、每日、月底保留額度都會擋（見 core/push-guard.js）
+  attachPushGuard(lineApi, {
+    db: registry.get('db')?.getDatabase('_system') || null,
+    isAdminTarget: (to) => isAdmin(to), // isAdmin 宣告在後面，推播時才取值
+  });
   const router = createRouter();
   const scheduler = createScheduler({ lineApi });
 
@@ -562,7 +570,7 @@ async function main() {
       if (isGroup) {
         for (const h of pluginHooks.unmatched) {
           try {
-            if (await h.fn({ userId, chatId: groupId || roomId, sourceType, text, replyToken, event })) return;
+            if (await h.fn({ userId, chatId: groupId || roomId, sourceType, text, replyToken, event })) return { plugin: h.plugin };
           } catch (err) { console.error(`[hook:${h.plugin}] unmatched error: ${err.message}`); }
         }
       }
@@ -571,7 +579,7 @@ async function main() {
       if (!isGroup) {
         for (const h of pluginHooks.privateText) {
           try {
-            if (await h.fn({ userId, text, replyToken, event })) return;
+            if (await h.fn({ userId, text, replyToken, event })) return { plugin: h.plugin };
           } catch (err) { console.error(`[hook:${h.plugin}] privateText error: ${err.message}`); }
         }
       }
@@ -579,7 +587,7 @@ async function main() {
       // 群組：沒有指令、沒有 plugin 接手、那群也沒開 _llm → 這則的回覆沒人要用，給 plugin 貼排著的東西
       if (isGroup && idleAllowed({ isGroup, text, groupPerms: groupPerms[groupId || roomId] || groupPerms['*'] || [] })) {
         await runIdleHooks(pluginHooks.idleReply, { chatId: groupId || roomId, replyToken });
-        return;
+        return { plugin: '_idle' };
       }
 
       if (!llm) {
@@ -598,8 +606,10 @@ async function main() {
         if (reply) {
           try {
             await lineApi.reply(replyToken, reply);
-          } catch {
-            await lineApi.push(isGroup ? groupId : userId, reply);
+          } catch (err) {
+            // 回覆失敗：群組不改推播（依人數扣額度），私訊才補推 1 則
+            if (isGroup) console.warn(`[llm-fallback] 群組回覆失敗，不改推播：${err.message}`);
+            else await lineApi.push(userId, reply, { source: 'core:llm-fallback-retry' });
           }
         }
       } catch (err) {
@@ -661,12 +671,29 @@ async function main() {
         return res.status(400).json({ error: 'missing "text" 或 "message"' });
       }
 
-      await lineApi.push(to, payload);
+      // source：呼叫端自報（例 luna:health-alert），沒給記 api:unknown；allowGroup：明確要推群組（例 announce --push）
+      await lineApi.push(to, payload, {
+        source: `api:${String(body.source || 'unknown').slice(0, 40)}`,
+        allowGroup: body.allowGroup === true,
+        priority: body.priority === 'critical' ? 'critical' : undefined,
+      });
       res.json({ ok: true, to, sentAt: new Date().toISOString() });
     } catch (err) {
       console.error(`[api/push] ${err.message}`);
       res.status(502).json({ error: err.message });
     }
+  });
+
+  // server.log 輪替（2026-12-02）：每天 04:00 超過 5MB 就留成 .1～.3（權限 600），原檔清空
+  scheduler.add('log-rotate', '0 4 * * *', async () => {
+    const r = rotateLog(resolve(ROOT, 'server.log'), { maxBytes: (Number(process.env.LOG_ROTATE_MB) || 5) * 1024 * 1024 });
+    console.log(`[log-rotate] server.log ${Math.round(r.size / 1024)}KB → ${r.rotated ? '已輪替' : '不用輪替'}`);
+  }, { plugin: 'core', describe: 'server.log 超過 5MB 就輪替（留 3 份）' });
+
+  // 推播記帳查詢（2026-12-02）：GET /api/push-log?days=7 → 依來源彙總扣了幾則、被擋幾次
+  app.get('/api/push-log', (req, res) => {
+    const days = Math.min(62, Math.max(1, Number(req.query.days) || 7));
+    res.json({ days, sources: lineApi.pushSummary?.(days) || [] });
   });
 
   // ── LINE 推播額度警示（2026-10-29）：每天 12:00 查本月用量，達 80% 私訊管理員，每月最多一次 ──
@@ -675,7 +702,8 @@ async function main() {
   if (quotaDb && adminUserIds[0]) {
     const quotaAlert = createQuotaAlert({
       getQuota: () => lineApi.getQuota(),
-      push: (text) => lineApi.push(adminUserIds[0], text),
+      push: (text) => lineApi.push(adminUserIds[0], text, { source: 'core:quota-alert', priority: 'critical' }),
+      topSources: () => lineApi.pushSummary?.(31) || [],
       db: quotaDb,
     });
     scheduler.add('line-quota-check', '0 12 * * *', async () => {

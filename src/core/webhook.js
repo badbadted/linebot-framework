@@ -19,6 +19,14 @@ export function eventFresh(event, now = Date.now()) {
   return Math.abs(now - ts) <= max;
 }
 
+/** log 用：聊天內容只留長度，「/指令」只留指令名；LOG_CHAT_TEXT=1 才印前 80 字 */
+export function chatLogLabel(text, full = process.env.LOG_CHAT_TEXT === '1') {
+  const t = String(text || '');
+  if (full) return t.slice(0, 80);
+  const cmd = /^\s*(\/\S{1,20})/.exec(t);
+  return cmd ? `${cmd[1]}（指令，${t.length} 字）` : `（文字 ${t.length} 字）`;
+}
+
 export function createWebhookHandler({ channelSecret, router, lineApi, allowlist, onUnmatched, onFollow, onUnfollow, onJoin, onLeave, onChatSeen, onGroupText, onPostback, logger, dedup = null }) {
   // 啟動期告警：未設 channelSecret 時 webhook 會對所有請求靜默 return，bot 變成「活著但永不回應」
   // 且沒有任何錯誤訊息可察覺。這裡在建構時（啟動一次）大聲提示，避免部署忘了設 secret 後默默失效。
@@ -213,8 +221,8 @@ export function createWebhookHandler({ channelSecret, router, lineApi, allowlist
       }
 
       const sourceLabel = groupId ? `group:${groupId.slice(0, 8)}` : userId.slice(0, 8);
-      if (groupId) console.log(`[webhook] groupId: ${groupId}`);
-      console.log(`[webhook] ${sourceLabel}...: ${text.slice(0, 80)}`);
+      // 聊天內容不寫進 log（2026-12-02 隱私）：只記長度；指令記指令名。除錯要看全文設 LOG_CHAT_TEXT=1
+      console.log(`[webhook] ${sourceLabel}...: ${chatLogLabel(text)}`);
 
       // scopeId：私訊 = userId，群組 = groupId，聊天室 = roomId
       const scopeId = groupId || roomId || userId;
@@ -268,8 +276,10 @@ export function createWebhookHandler({ channelSecret, router, lineApi, allowlist
             const replyPayload = isMessageObj ? result : responseText;
             try {
               await lineApi.reply(replyToken, replyPayload);
-            } catch {
-              await lineApi.push(userId, replyPayload);
+            } catch (err) {
+              // 回覆失敗（例：查太久 replyToken 過期）：私訊補推 1 則；群組不推（推給個人會跑到私訊、群組推播依人數扣）
+              if (sourceType === 'user') await lineApi.push(userId, replyPayload, { source: 'core:webhook-reply-retry' });
+              else console.warn(`[webhook] 群組回覆失敗，不改推播：${err.message}`);
             }
           }
           // action 類型：靜默執行，不回覆
@@ -300,11 +310,13 @@ export function createWebhookHandler({ channelSecret, router, lineApi, allowlist
       // 未匹配 → 交給 fallback（如 LLM）
       if (onUnmatched) {
         try {
-          await onUnmatched({ userId, groupId, roomId, sourceType, text, replyToken, event });
+          // 回傳 { plugin }：哪個 plugin 接手（例 xiaoshuai），記進 message_logs 才看得出誰在處理（2026-12-02）
+          const handled = await onUnmatched({ userId, groupId, roomId, sourceType, text, replyToken, event });
           if (logger) logger.log({
             userId, sourceType, text,
             route: 'unmatched',
-            type: 'fallback',
+            plugin: handled?.plugin || null,
+            type: handled?.plugin ? 'plugin-fallback' : 'fallback',
             durationMs: Date.now() - t0,
           });
         } catch (err) {

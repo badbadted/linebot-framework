@@ -19,8 +19,9 @@ export function quotaMessage({ limit, used }) {
  * @param {() => Promise<{limit:number|null, used:number}>} deps.getQuota
  * @param {(text:string) => Promise<void>} deps.push   推給管理員
  * @param {object} deps.db                              database provider 的 wrapper（run/get/exec）
+ * @param {() => Array<{source:string, used:number}>} [deps.topSources] 本月推播依來源排行（push-guard 記帳），附在警示裡
  */
-export function createQuotaAlert({ getQuota, push, db }) {
+export function createQuotaAlert({ getQuota, push, db, topSources = () => [] }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS quota_alerts (
       month TEXT PRIMARY KEY,
@@ -40,7 +41,13 @@ export function createQuotaAlert({ getQuota, push, db }) {
     if (ratio < QUOTA_ALERT_RATIO) return { ...base, ratio, sent: false, reason: 'below' };
     if (db.get('SELECT month FROM quota_alerts WHERE month = ?', month)) return { ...base, ratio, sent: false, reason: 'already-sent' };
 
-    await push(quotaMessage({ limit, used }));
+    let msg = quotaMessage({ limit, used });
+    try {
+      const top = topSources().filter(r => r.used > 0).slice(0, 3);
+      if (top.length) msg += `
+用最多的：${top.map(r => `${r.source} ${r.used} 則`).join('、')}`;
+    } catch { /* 沒記帳資料就只報總數 */ }
+    await push(msg);
     db.run('INSERT INTO quota_alerts (month, used, quota_limit, sent_at) VALUES (?, ?, ?, ?)', month, used, limit, now.toISOString());
     return { ...base, ratio, sent: true, reason: 'sent' };
   }

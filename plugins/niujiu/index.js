@@ -410,6 +410,34 @@ async function remindUpcomingEvents({ lineApi, hours, replyUserId }) {
 
 const NOTIFY_GROUP_ID = process.env.NJ_NOTIFY_GROUP_ID || 'C4d42b6072ca86ea3596875949ad37675'; // 妞揪群組
 
+/**
+ * 通知妞揪群（2026-12-02 起預設不推播）：群組推播依人數扣額度（約 29 則／次，2026-11 一次就吃掉 15% 額度），
+ * 改排進小帥的免費回覆，群裡下一個人講話時貼出；NJ_NOTIFY_MODE=push 可切回推播。
+ */
+async function notifyGroup(lineApi, text, keepMs, label) {
+  if (process.env.NJ_NOTIFY_MODE === 'push') {
+    return lineApi.push(NOTIFY_GROUP_ID, text, { source: `niujiu:${label}`, allowGroup: true });
+  }
+  try {
+    const xs = await import('../xiaoshuai/index.js');
+    const id = xs.queueFreeReply?.(NOTIFY_GROUP_ID, text, keepMs);
+    if (id) { console.log(`[niujiu] ${label}：排進免費回覆（群裡有人講話就貼，最多等 ${Math.round(keepMs / 3600_000)} 小時）`); return; }
+  } catch (err) {
+    console.warn(`[niujiu] ${label}：排免費回覆失敗：${err.message}`);
+  }
+  console.warn(`[niujiu] ${label}：小帥沒載入，沒排進回覆，也不推播（免得一次扣約 29 則）`);
+}
+
+/** 從現在到「明天 hh:mm」（取最早的活動開始時間；沒有就明天中午）的毫秒數，至少 1 小時 */
+export function keepUntilTomorrow(startTimes = [], now = new Date()) {
+  const mins = startTimes.map(t => /^(\d{1,2}):(\d{2})/.exec(String(t || ''))).filter(Boolean).map(m => Number(m[1]) * 60 + Number(m[2]));
+  const at = mins.length ? Math.min(...mins) : 12 * 60;
+  const d = new Date(now);
+  d.setDate(d.getDate() + 1);
+  d.setHours(Math.floor(at / 60), at % 60, 0, 0);
+  return Math.max(3600_000, d.getTime() - now.getTime());
+}
+
 async function remindTomorrowEvents({ lineApi }) {
   try {
     const { active, cancelled } = await getTomorrowEvents(db);
@@ -450,9 +478,9 @@ async function remindTomorrowEvents({ lineApi }) {
     }
 
     const msg = lines.join('\n').trimEnd();
-    console.log(`[niujiu] tomorrow-remind: ${active.length} 活動 + ${cancelled.length} 取消，推播到群組`);
+    console.log(`[niujiu] tomorrow-remind: ${active.length} 活動 + ${cancelled.length} 取消`);
 
-    await lineApi.push(NOTIFY_GROUP_ID, msg);
+    await notifyGroup(lineApi, msg, keepUntilTomorrow(active.map(a => a.event.startTime)), 'tomorrow-remind');
   } catch (err) {
     console.error('[niujiu] tomorrow-remind error:', err);
   }
@@ -577,7 +605,7 @@ export default {
       name: 'niujiu-tomorrow-remind',
       cron: '0 20 * * *',  // 每天晚上 8 點
       handler: remindTomorrowEvents,
-      describe: '明日活動提醒：晚上 8 點推播明天的活動到妞揪群組',
+      describe: '明日活動提醒：晚上 8 點把明天的活動排進妞揪群的免費回覆（有人講話就貼）',
       pushTo: [
         { type: 'group', id: NOTIFY_GROUP_ID, label: '妞揪群組' },
       ],
@@ -740,8 +768,8 @@ export default {
               console.error(`[niujiu] cancel-notify participants: ${err.message}`);
             }
             console.log(`[niujiu] cancel-notify: ${event.title}`);
-            try { await lineApi.push(NOTIFY_GROUP_ID, lines.join('\n')); }
-            catch (err) { console.error(`[niujiu] cancel-notify push error: ${err.message}`); }
+            try { await notifyGroup(lineApi, lines.join('\n'), 24 * 3600_000, 'cancel-notify'); }
+            catch (err) { console.error(`[niujiu] cancel-notify error: ${err.message}`); }
           })();
         }
 
@@ -764,8 +792,8 @@ export default {
             lines.push(`📅 ${formatDate(event.startDate)}${time ? ' ' + time : ''}`);
           }
           console.log(`[niujiu] almost-full: ${event.title} (${event.currentParticipants}/${event.maxParticipants})`);
-          lineApi.push(NOTIFY_GROUP_ID, lines.join('\n')).catch(err => {
-            console.error(`[niujiu] almost-full push error: ${err.message}`);
+          notifyGroup(lineApi, lines.join('\n'), 24 * 3600_000, 'almost-full').catch(err => {
+            console.error(`[niujiu] almost-full error: ${err.message}`);
           });
         }
       }

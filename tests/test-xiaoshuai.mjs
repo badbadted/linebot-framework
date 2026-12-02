@@ -2244,6 +2244,16 @@ await test('存著的答案：兩則訊息在回覆還沒回來時先後進來�
   fail = false;
   assert.equal(await xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r4' }), true);
   assert.equal(sent.at(-1)[0].text, '第二則');
+  // 給別的 plugin 排免費回覆（妞揪群通知）：沒開小帥的群也排得進、照樣由 onIdleReply 貼出
+  const { queueFreeReply } = await import('../plugins/xiaoshuai/index.js');
+  assert.ok(queueFreeReply('GOFF', '📅 明日活動提醒', 3600_000));
+  assert.equal(queueFreeReply('GOFF', '   '), null);
+  assert.equal(await xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r5' }), true);
+  assert.equal(sent.at(-1)[0].text, '📅 明日活動提醒');
+  const { keepUntilTomorrow } = await import('../plugins/niujiu/index.js');
+  const eight = new Date(2026, 11, 2, 20, 0);
+  assert.equal(keepUntilTomorrow(['10:00', '08:30'], eight), 12.5 * 3600_000);   // 等到明天最早的活動開始
+  assert.equal(keepUntilTomorrow([], eight), 16 * 3600_000);                      // 沒時間：明天中午
 });
 
 await test('連續傳：不同人不合併，被叫的那句保留', async () => {
