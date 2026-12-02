@@ -124,7 +124,7 @@ calendar（2026-11-19 起你可以自己決定記進這群的行事曆）：對�
 - 該列：「12/6 中午聚餐就訂鼎泰豐了」「下週六早上 9 點球賽，大家 8 點半到」「11/30 繳團費」
 - 不該列：還在討論的（「要不要」「可能」「再看看」「好像」「如果」）、問句、已經過去的日子、別人家（群組外）的事、沒有日期的（「改天」「之後」）、已經在【這個聊天的行事曆】裡的、綁了旅遊行程那幾天的安排（那是行程網頁的事）
 - 有日期的事只放 calendar，不要寫進 remember
-- 統計人數、收名單、投票：請他們用「小帥 開報名 標題」（之後直接打「我家 2大1小」）或「小帥 開投票 標題：選項A、選項B，截止時間」，系統會記在資料庫；這類人數不要寫進 remember。有人問人數或投票結果時，照【這群的投票／報名紀錄】回答（比記憶裡的新）。
+- 統計人數、收名單、投票：請他們用「小帥 開報名 標題」（之後要叫小帥才記，例如「小帥 我家 2大1小」；沒叫小帥的聊天提到人數，系統不會記，你也不要主動說要幫忙記或統計）或「小帥 開投票 標題：選項A、選項B，截止時間」，系統會記在資料庫；這類人數不要寫進 remember。有人問人數或投票結果時，照【這群的投票／報名紀錄】回答（比記憶裡的新）。
 - 行事曆：有人叫你記（「提醒我 11/25…」「小帥 11/5 晚上七點 家長會」）由系統記並回卡片；查「小帥 這週有什麼」，刪「小帥 刪掉 家長會」。你自己只能用上面的 calendar 欄位記；系統記好了會自己在回覆後面補一句，你在 reply 裡不要說「記到行事曆了」。`;
 
 const SITUATION = {
@@ -517,7 +517,7 @@ async function judgeSignup(text, name, titles = []) {
 }
 
 /** 投票、報名相關的話，回 true＝處理掉了（回覆已用掉） */
-async function pollIntercept({ chatId, userId, text, replyToken, mention }) {
+async function pollIntercept({ chatId, userId, text, replyToken, mention, quoted = false }) {
   const t = String(text || '').normalize('NFKC').trim();
   const say = async (msgs) => {
     try { await replyMsgs(replyToken, typeof msgs === 'string' ? [{ type: 'text', text: msgs }] : msgs.filter(Boolean)); } catch (err) { console.warn(`[xiaoshuai-poll] 回覆失敗：${err.message}`); }
@@ -531,7 +531,7 @@ async function pollIntercept({ chatId, userId, text, replyToken, mention }) {
     console.log(`[xiaoshuai-poll] ${chatId.slice(0, 8)} 開${kind === 'vote' ? '投票' : '報名'} #${p.id}「${p.title}」`);
     return kind === 'vote'
       ? say([{ type: 'text', text: proposed ? '選項我先幫你想了幾個，按下面投 👇' : '開好了，按下面投 👇' }, polls.voteFlex(p)])
-      : say([{ type: 'text', text: '報名開了，直接打「我家 2大1小」就好 👇' }, polls.signupFlex(p)]);
+      : say([{ type: 'text', text: '報名開了，要報名打「小帥 我家 2大1小」，沒叫小帥的我不會記 👇' }, polls.signupFlex(p)]);
   };
   // 關掉（公布結果）、取消（作廢，時間到也不貼）、改截止
   const pickTarget = (list, hint) => (hint && polls.pickPoll(list, hint)) || polls.pickPoll(list, t) || (list.length === 1 ? list[0] : null);
@@ -634,6 +634,8 @@ async function pollIntercept({ chatId, userId, text, replyToken, mention }) {
     }
   }
   // 報名：規則先抓，抓不到才問 AI
+  // 2026-11-26 使用者：沒人要他記也在記 → 只有叫小帥（開頭叫、@小帥、用回覆功能回小帥的訊息）才記，平常聊天講到人數一律不管
+  if (!mention && !quoted) return false;
   const signups = open.filter(p => p.kind === 'signup');
   if (!signups.length) return false;
   const name = await nameOf(chatId, userId);
@@ -2879,7 +2881,7 @@ export default {
 /小帥 行程 — 看這群綁的行程網頁；小帥 12/26 留言：內容 — 留言到網頁那天底下（小帥 刪掉 12/26 留言 2）
 /小帥 存 <分類> <網址> — 收藏連結（也可以叫小帥「幫我記錄運動用 <網址>」）
 /小帥 收藏 [分類] — 看收藏；/小帥 收藏 刪 #編號 — 刪掉一筆
-小帥 開投票 標題：選項A、選項B，明天中午截止 — 開投票（按按鈕投，再按改票）；小帥 開報名 標題 — 之後直接打「我家 2大1小」
+小帥 開投票 標題：選項A、選項B，明天中午截止 — 開投票（按按鈕投，再按改票）；小帥 開報名 標題 — 之後打「小帥 我家 2大1小」報名（沒叫小帥不記）
 小帥 投票結果／目前幾個人 — 看結果；小帥 關投票 標題、小帥 改截止 標題 到 時間；/小帥 投票 — 列出進行中的
 小帥 加到小卡 <內容> — （管理員）加一張資料卡，大家問到就照它回答；/小帥 小卡 列出、/小帥 小卡 刪 <標題>
 /小帥 開｜關 — （管理員）讓小帥進來／離開
@@ -3138,7 +3140,7 @@ export default {
     if (enabled.has(chatId) && userId && await drawIntercept({ chatId, userId, text, replyToken, dm: false, mention: isMention, event })) return true;
     if (enabled.has(chatId) && await kbIntercept({ chatId, userId, text, replyToken, event, mention: isMention, dm: false })) return true;
     if (enabled.has(chatId) && await shareIntercept({ chatId, userId, text, replyToken, mention: isMention, dm: false, transcript: brain._state(chatId).buf })) return true;
-    if (enabled.has(chatId) && userId && await pollIntercept({ chatId, userId, text, replyToken, mention: isMention })) return true;
+    if (enabled.has(chatId) && userId && await pollIntercept({ chatId, userId, text, replyToken, mention: isMention, quoted: !!quoted })) return true;
     if (enabled.has(chatId) && userId && await remindIntercept({ chatId, userId, text, replyToken, mention: isMention, dm: false })) return true;
     if (enabled.has(chatId) && await calendarIntercept({ chatId, userId, text, replyToken, mention: isMention, dm: false })) return true;
     // 時段外被叫：回一句休息中（reply 免費），同一群 30 分鐘內只回一次
