@@ -2162,21 +2162,28 @@ function heldMessages(row) {
   try { extra = row.msgs ? JSON.parse(row.msgs) : []; } catch { /* 壞掉就只送文字 */ }
   return [{ type: 'text', text: row.text }, ...(Array.isArray(extra) ? extra : [])];
 }
-/** 塞得下 room 則訊息的存著的答案（照順序，放不下的等下次） */
+// 正在送的存著的答案（2026-12-02 修重複貼）：兩則訊息在 reply 來回的空檔先後進來，會讀到同一批各貼一次；
+// 取出時同步認領，送成功 releaseHeld 刪掉，失敗 unclaimHeld 放回
+const claimedHeld = new Set();
+function unclaimHeld(rows) { for (const r of rows) claimedHeld.delete(r.id); }
+/** 塞得下 room 則訊息的存著的答案（照順序，放不下的等下次）；取出的同步認領，別的訊息不會再拿到 */
 function heldFitting(chatId, room) {
   const out = [];
   let used = 0;
   for (const r of heldAnswers(chatId)) {
+    if (claimedHeld.has(r.id)) continue;
     const n = heldMessages(r).length;
     if (used + n > room) break;
     out.push(r);
     used += n;
   }
+  for (const r of out) claimedHeld.add(r.id);
   return out;
 }
 function releaseHeld(chatId, rows) {
   for (const r of rows) {
     db.run('DELETE FROM held_answers WHERE id = ?', r.id);
+    claimedHeld.delete(r.id);
     // 真的貼出去了才算小帥說過；沒開小帥的群（例：分享活動到妞揪親子團）不記對話
     if (enabled.has(chatId) || chatId.startsWith('U')) brain.observe(chatId, { name: '小帥', text: r.text, self: true });
   }
@@ -2294,8 +2301,8 @@ function pendingOut(chatId) {
 
 /** 群裡有人講話、小帥這次不用回：用這則的回覆把查好的答案（和到期提醒）貼出來 */
 async function deliverHeld(chatId, replyToken) {
-  const rows = heldFitting(chatId, 5);
   if (!replyToken) return false;
+  const rows = heldFitting(chatId, 5);
   if (!rows.length) {
     // 沒有查好的答案，但有到期提醒（remind）：這則的回覆拿來只送提醒（core/reply-extras.js 會帶上）
     if (!lineApi?.hasReplyExtras?.(chatId)) return false;
@@ -2314,6 +2321,7 @@ async function deliverHeld(chatId, replyToken) {
     console.log(`[xiaoshuai] ${chatId.slice(0, 8)} 有人講話，貼出查好的答案 ${rows.length} 則`);
     return true;
   } catch (err) {
+    unclaimHeld(rows);
     console.warn(`[xiaoshuai] 貼查好的答案失敗：${err.message}`); // 留著，下一個人講話再試
     return false;
   }
@@ -2330,12 +2338,15 @@ async function send(chatId, mode, replyToken, reply, images = [], label = '') {
     const main = [...(reply ? [{ type: 'text', text: reply }] : []), ...images].slice(0, 5);
     held = heldFitting(chatId, 5 - main.length); // 一次最多 5 則，放不下的等下次
     const msgs = [...held.flatMap(heldMessages), ...main];
-    const res = await replyMsgs(replyToken, msgs);
+    // 送出前就標已送（2026-12-02）：等 LINE 回應的空檔同一個人補話，brain 才不會把這則作廢重想、變成兩則都送出
     ctl?.markSent?.();
+    let res;
+    try { res = await replyMsgs(replyToken, msgs); } catch (err) { ctl?.unmarkSent?.(); throw err; }
     if (held.length) releaseHeld(chatId, held);
     try { rememberSent(chatId, res, reply || label || '［行程截圖］'); } catch (err) { console.warn(`[xiaoshuai] 記錄送出訊息失敗：${err.message}`); }
   } catch (err) {
     // replyToken 過期就算了，不改用 push（群組推播依人數扣額度）
+    unclaimHeld(held);
     console.warn(`[xiaoshuai] reply failed: ${err.message}`);
     return false;
   }
@@ -2542,7 +2553,7 @@ function guardReply(chatId, parsed) {
 const jobCtl = new Map();
 
 async function think(chatId, job) {
-  if (job.replyToken && (job.isCancelled || job.markSent)) jobCtl.set(job.replyToken, { isCancelled: job.isCancelled, markSent: job.markSent });
+  if (job.replyToken && (job.isCancelled || job.markSent)) jobCtl.set(job.replyToken, { isCancelled: job.isCancelled, markSent: job.markSent, unmarkSent: job.unmarkSent });
   let r;
   try { r = await thinkOnce(chatId, job); } finally { jobCtl.delete(job.replyToken); }
   if (job.isCancelled?.()) return { replied: false, cancelled: true }; // 被合併後的那句取代：這則的回覆不用（也不拿來貼存著的答案，免得跟重想的那則搶順序）
@@ -3059,7 +3070,8 @@ export default {
     const plain = String(text || '').normalize('NFKC').trim();
     if (await drawIntercept({ chatId: userId, userId, text, replyToken, dm: true, event })) return true;
     if (HOME_RE.test(plain) && !KB_ADD_RE.test(String(text || '')) && !kb.draftOf(userId)) { lunaAt.set(userId, Date.now()); return false; }
-    if (Date.now() - (lunaAt.get(userId) || 0) < LUNA_FOLLOW_MS && LUNA_FOLLOW_RE.test(plain)) { lunaAt.set(userId, Date.now()); return false; }
+    // 分享活動正在等「好／推」時，短回覆是在回分享，不是接著叫 Luna（2026-12-02：先叫過家電再回「好」會被搶走）
+    if (Date.now() - (lunaAt.get(userId) || 0) < LUNA_FOLLOW_MS && LUNA_FOLLOW_RE.test(plain) && !share.pendingOf(userId)) { lunaAt.set(userId, Date.now()); return false; }
     const item = brain.observe(userId, { userId, text });
     tagMsgId(item, event);
     if (item) await resolveName(userId, userId, item);

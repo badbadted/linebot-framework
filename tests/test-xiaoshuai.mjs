@@ -1710,15 +1710,17 @@ await test('投票：沒給選項由 AI 提議；只有開的人或 TED 能關�
   assert.match((await say('UADMIN', '小帥 關投票 A'))[0].text, /「A」關了/);       // TED 可以關別人開的
 });
 
-await test('報名：記一筆、同一家再講覆蓋、「不去」劃掉、代別人登記；問人數才貼卡', async () => {
+await test('報名：要叫小帥才記；記一筆、同一家再講覆蓋、「不去」劃掉、代別人登記；問人數才貼卡', async () => {
   const { db, say } = await pollBot();
   const r = await say('U2', '小帥 開報名 12/29 teamLab 誰要去');
-  assert.equal(r[0].text, '報名開了，直接打「我家 2大1小」就好 👇');
+  assert.equal(r[0].text, '報名開了，要報名打「小帥 我家 2大1小」，沒叫小帥的我不會記 👇');
   assert.equal(r[1].contents.header.backgroundColor, '#c2620a');
-  assert.equal((await say('U3', '我家 2大1小'))[0].text, '收到，多家 2大1小');
-  assert.equal((await say('U3', '我家改 2大2小'))[0].text, '收到，多家 2大2小');       // 覆蓋
-  assert.equal((await say('U3', '恩家趕飛機不去了'))[0].text, '收到，恩家 不去（多媽登記）');
-  assert.equal((await say('U1', '我們 1大1小'))[0].text, '收到，葶家 1大1小');
+  assert.equal(await say('U3', '我家 2大1小'), null);                                 // 沒叫小帥不記（2026-11-26）
+  assert.equal(db.get('SELECT COUNT(*) n FROM poll_signups').n, 0);
+  assert.equal((await say('U3', '小帥 我家 2大1小'))[0].text, '收到，多家 2大1小');
+  assert.equal((await say('U3', '小帥 我家改 2大2小'))[0].text, '收到，多家 2大2小');       // 覆蓋
+  assert.equal((await say('U3', '小帥 恩家趕飛機不去了'))[0].text, '收到，恩家 不去（多媽登記）');
+  assert.equal((await say('U1', '小帥 我們 1大1小'))[0].text, '收到，葶家 1大1小');
   assert.equal(await say('U1', '大家都要 6 點出發嗎'), null);                        // 不是報名
   assert.equal(await say('U1', '我負責+1'), null);                                    // 附和的 +1 不算、也不問 AI
   assert.equal(await say('U1', '我只幫你卡到1大1小..'), null);                        // 閒聊提到人數不算
@@ -1728,14 +1730,14 @@ await test('報名：記一筆、同一家再講覆蓋、「不去」劃掉、�
   assert.match(j, /"text":"3"[\s\S]*大人[\s\S]*"text":"3"[\s\S]*小孩[\s\S]*"text":"2"[\s\S]*"家"/); // 3 大 3 小、2 家（不去的不算）
   assert.match(j, /恩家・多媽登記[\s\S]*line-through/);
   // AI 判斷規則抓不到的
-  assert.match((await say('U4', '算我們家一個'))[0].text, /^收到，恩家 1大$/);
+  assert.match((await say('U4', '小帥 算我們家一個'))[0].text, /^收到，恩家 1大$/);
 });
 
 await test('報名：同時兩個在進行，分不出是哪個就反問', async () => {
   const { say } = await pollBot();
   await say('U2', '小帥 開報名 12/29 teamLab'); await say('U2', '小帥 開報名 1/30 滑雪團');
-  assert.match((await say('U3', '我家 2大1小'))[0].text, /你是報名哪一個？「12\/29 teamLab」、「1\/30 滑雪團」/);
-  assert.equal((await say('U3', '滑雪團 我家 2大1小'))[0].text, '收到，多家 2大1小');
+  assert.match((await say('U3', '小帥 我家 2大1小'))[0].text, /你是報名哪一個？「12\/29 teamLab」、「1\/30 滑雪團」/);
+  assert.equal((await say('U3', '小帥 滑雪團 我家 2大1小'))[0].text, '收到，多家 2大1小');
 });
 
 await test('截止：不推播，下一個人講話時用免費回覆貼一次結果', async () => {
@@ -1755,7 +1757,7 @@ await test('截止：不推播，下一個人講話時用免費回覆貼一次�
 await test('結果保存：結束後問到標題，從資料庫帶最新數字進提示', async () => {
   const { db, say } = await pollBot();
   await say('U2', '小帥 開報名 12/29 teamLab');
-  await say('U3', '我家 2大1小');
+  await say('U3', '小帥 我家 2大1小');
   await say('U2', '小帥 關報名');
   const sec = polls.promptSection('GPL', 'teamLab 最後幾個人去');
   assert.match(sec, /報名「12\/29 teamLab」（已結束）：共 2 大 1 小、1 家；多家 2大1小/);
@@ -2217,6 +2219,31 @@ await test('連續傳：已經送出了才補 → 下一則只回新補的那句
   await h.advance(30_000);
   assert.equal(h.fired.length, 2);
   assert.equal(h.fired[1].trigger.text, '你也是會花錢買貼圖的人嗎');
+});
+
+await test('存著的答案：兩則訊息在回覆還沒回來時先後進來，只貼一次（2026-12-02 重複貼）', async () => {
+  const Database = (await import('better-sqlite3')).default;
+  const raw = new Database(':memory:');
+  const db = { run: (q, ...a) => raw.prepare(q).run(...a), get: (q, ...a) => raw.prepare(q).get(...a), all: (q, ...a) => raw.prepare(q).all(...a), exec: (q) => raw.exec(q) };
+  const sent = [];
+  let fail = false;
+  const lineApi = { reply: async (_t, m) => { await new Promise(r => setTimeout(r, 200)); if (fail) throw new Error('Invalid reply token'); sent.push(m); return {}; }, push: async () => {} };
+  await xiaoshuai.init({ db, lineApi, isAdmin: () => false, providers: { llm: { generate: async () => ({ text: '{}' }) } } });
+  db.run('INSERT INTO held_answers (chat_id, text, at) VALUES (?, ?, ?)', 'GOFF', '查好了：明天會下雨', Date.now());
+  const [a, b] = await Promise.all([
+    xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r1' }),
+    xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r2' }),
+  ]);
+  assert.deepEqual([a, b].sort(), [false, true]);
+  assert.equal(sent.length, 1);
+  assert.equal(heldAnswers('GOFF').length, 0);
+  // 送失敗：放回去，下一則還貼得出來
+  db.run('INSERT INTO held_answers (chat_id, text, at) VALUES (?, ?, ?)', 'GOFF', '第二則', Date.now());
+  fail = true;
+  assert.equal(await xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r3' }), false);
+  fail = false;
+  assert.equal(await xiaoshuai.onIdleReply({ chatId: 'GOFF', replyToken: 'r4' }), true);
+  assert.equal(sent.at(-1)[0].text, '第二則');
 });
 
 await test('連續傳：不同人不合併，被叫的那句保留', async () => {

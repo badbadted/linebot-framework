@@ -209,6 +209,7 @@ export function createBrain({
         mode: job.mode, replyToken: job.replyToken, trigger: job.trigger, transcript: s.buf.slice(), allowChimeIn,
         isCancelled: () => fly.cancelled,   // 同一個人補了話：這次的回答不要送
         markSent: () => { fly.sent = true; }, // 已經送出：之後補的話只回新的部分
+        unmarkSent: () => { fly.sent = false; }, // 送出失敗：還原（送出前就先標了已送）
       });
       if (r?.replied) {
         const t = now();
