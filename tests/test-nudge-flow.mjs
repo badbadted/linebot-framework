@@ -20,6 +20,7 @@ process.env.XIAOSHUAI_LIFF_FILE = join(process.env.XIAOSHUAI_CAL_DIR, 'none.json
 const { default: xiaoshuai } = await import('../plugins/xiaoshuai/index.js');
 const nudge = await import('../plugins/xiaoshuai/nudge.js');
 const cal = await import('../plugins/xiaoshuai/calendar.js');
+nudge.setDefaultMode('low'); // 下面的測試都是開著主動提議的情況（實際預設是關）
 
 let pass = 0;
 async function test(name, fn) { await fn(); pass++; console.log(`✓ ${name}`); }

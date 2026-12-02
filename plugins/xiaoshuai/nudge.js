@@ -8,7 +8,7 @@
  *   food     — 有人貼 Google 地圖連結 → 只問貼的人「要把這家收進我們的美食嗎？」；他本人回好才收
  *
  * 不吵（使用者 2026-11-17 定：不要讓大家厭煩、重複的少）：
- *   - 每群每天最多主動問 low 2 次／on 4 次；off 不問（/小帥 主動 開｜少｜關，預設少）
+ *   - 每群每天最多主動問 low 2 次／on 4 次；off 不問（/小帥 主動 開｜少｜關，預設關：2026-12-02 使用者說小帥不要主動講話）
  *   - 同一件事只問一次（asked_keys 留 60 天）；被說不要，這一類今天不再問；連續 2 次沒人理，今天停
  *   - 一個群同時只掛一個提議；熱聊（1 分鐘內 5 則以上）不插嘴
  * 不推播：問、做、回都用當下那則訊息的免費回覆；calendar 到期安靜記好，不發訊息。
@@ -29,12 +29,16 @@ export const dayKey = (now = Date.now()) => new Date(now + TZ).toISOString().sli
 
 let db = null;
 
+/** 新群組的預設：關（2026-12-02 使用者說小帥不要主動講話、投票不要主動問）；測試可改 */
+let defaultMode = 'off';
+export const setDefaultMode = (m) => { if (['low', 'on', 'off'].includes(m)) defaultMode = m; };
+
 export function initNudge(database) {
   db = database;
   db.exec(`
     CREATE TABLE IF NOT EXISTS nudge_state (
       chat_id TEXT PRIMARY KEY,
-      mode TEXT NOT NULL DEFAULT 'low',
+      mode TEXT NOT NULL DEFAULT 'off',
       day TEXT NOT NULL DEFAULT '',
       asked INTEGER NOT NULL DEFAULT 0,
       ignored INTEGER NOT NULL DEFAULT 0,
@@ -93,15 +97,15 @@ export function stateOf(chatId, now = Date.now()) {
   const today = dayKey(now);
   let s = db.get('SELECT * FROM nudge_state WHERE chat_id = ?', chatId);
   if (!s) {
-    db.run('INSERT INTO nudge_state (chat_id, day) VALUES (?, ?)', chatId, today);
-    s = { chat_id: chatId, mode: 'low', day: today, asked: 0, ignored: 0, declined: '[]' };
+    db.run('INSERT INTO nudge_state (chat_id, day, mode) VALUES (?, ?, ?)', chatId, today, defaultMode);
+    s = { chat_id: chatId, mode: defaultMode, day: today, asked: 0, ignored: 0, declined: '[]' };
   } else if (s.day !== today) {
     db.run("UPDATE nudge_state SET day = ?, asked = 0, ignored = 0, declined = '[]' WHERE chat_id = ?", today, chatId);
     s = { ...s, day: today, asked: 0, ignored: 0, declined: '[]' };
   }
   let declined = [];
   try { declined = JSON.parse(s.declined || '[]'); } catch { /* 壞了就當沒有 */ }
-  return { mode: s.mode || 'low', asked: s.asked, ignored: s.ignored, declined };
+  return { mode: s.mode || defaultMode, asked: s.asked, ignored: s.ignored, declined };
 }
 
 export function setMode(chatId, mode, now = Date.now()) {

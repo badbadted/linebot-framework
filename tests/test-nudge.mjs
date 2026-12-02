@@ -26,6 +26,7 @@ const MIN = 60_000;
 const G = 'Cgroup1';
 
 nudge.initNudge(memDb());
+nudge.setDefaultMode('low'); // 下面的測試都是開著主動提議的情況（實際預設是關）
 
 test('回答：短句才算，好／+1／不要', () => {
   for (const t of ['好', '好啊', '好喔～', '+1', 'OK', '可以', '小帥 好', '好啊謝謝', '要']) assert.equal(nudge.parseAnswer(t), 'yes', t);
@@ -126,6 +127,17 @@ test('自己插話：少＝每天 1 句、開＝3 句、關＝0；換日歸零',
   assert.equal(nudge.chimeOk(g, NOW + 24 * 3600_000), true);
   nudge.setMode(g, 'off', NOW + 24 * 3600_000);
   assert.equal(nudge.chimeOk(g, NOW + 24 * 3600_000), false);
+});
+
+test('預設關（2026-12-02）：新群組不主動問、不插話；管理員打開才會', () => {
+  nudge.setDefaultMode('off');
+  const g = 'CdefaultOff';
+  assert.equal(nudge.stateOf(g, NOW).mode, 'off');
+  assert.equal(nudge.canAsk(g, 'vote', { now: NOW }).why, 'off');
+  assert.equal(nudge.chimeOk(g, NOW), false);
+  nudge.setMode(g, 'low', NOW);
+  assert.equal(nudge.canAsk(g, 'vote', { now: NOW }).ok, true);
+  nudge.setDefaultMode('low');
 });
 
 console.log(`\n${pass} 項通過`);
