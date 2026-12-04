@@ -53,6 +53,9 @@ const lateCite = postProcess('說明'.repeat(700) + ' [1]', docs);
 check('引用只在截斷後的部分 → 當作找不到', lateCite.status === 'not_found');
 const evilTitle = groupByDoc([hit(9, '【1150101測試部-流程 https://evil.example/steal V1.0】(測試部SOP)\n內容')]);
 check('出處標題裡的網址也拿掉', !postProcess('照做 [1]', evilTitle).text.includes('evil'));
+const listed = postProcess('分兩種：\n1. AP系統型：由PCE提簽核單 [1]\n2. 軟體套件型：由PCM提 [1]\n10. CM系統 [1]', docs);
+check('行首條列編號「1. AP」不被當網址拿掉', listed.text.includes('1. AP系統型') && listed.text.includes('10. CM系統'));
+check('行中數字開頭的網址照樣拿掉', !/evil/.test(postProcess('見 3evil.com、2 . evil . com [1]', docs).text));
 const long = postProcess('很長'.repeat(1000) + ' [1]', docs);
 check('超長截到 1200 字', long.text.length < 1400);
 

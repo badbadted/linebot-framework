@@ -21,6 +21,15 @@ const DOT_LIKE = '[.。．｡․﹒‧·]';
 const FOLD_DOT = new RegExp(`([a-z0-9])\\s*${DOT_LIKE}\\s*([a-z0-9])`, 'gi');
 
 /**
+ * 行首的條列編號「1. AP系統型」不是網址：點後面有空白、點前面到行首只有數字時不併點。
+ * 不排除的話會併成「1.AP」被當網域整段拿掉（2026-12-04 回答開頭少了「1. AP」）。
+ */
+function isListMarker(str, off, m) {
+  const lineStart = str.lastIndexOf('\n', off) + 1;
+  return /^\s*\d+$/.test(str.slice(lineStart, off + 1)) && /\s/.test(m);
+}
+
+/**
  * 去 markdown、去零寬等格式字元、全形英數轉半形、英數之間的各種點轉成「.」，
  * 讓網址過濾看到的就是最後送出的字。中文標點（，：（）。）不動，只動英數相鄰的點。
  */
@@ -32,7 +41,7 @@ function normalizeText(s) {
     .replace(/\*\*|__|`/g, '')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/^\s*[-*]\s+/gm, '・')
-    .replace(FOLD_DOT, '$1.$2')
+    .replace(FOLD_DOT, (m, a, b, off, str) => (isListMarker(str, off, m) ? m : `${a}.${b}`))
     .replace(/\n{3,}/g, '\n\n');
 }
 
@@ -137,7 +146,7 @@ export function postProcess(raw, docs) {
 /**
  * @param {{ question: string, hits: Array, llm: { generate: Function }, model?: string, maxTokens?: number, timeoutMs?: number }} p
  */
-export async function answer({ question, hits, llm, model = 'haiku', maxTokens = 1500, timeoutMs = 25000 }) {
+export async function answer({ question, hits, llm, model = 'haiku', maxTokens = 4000, timeoutMs = 25000 }) {
   const docs = groupByDoc(hits);
   const { system, messages } = buildPrompt(question, docs);
   const raw = await llm.generate({ system, messages, model, effort: 'low', maxTokens, timeoutMs });
