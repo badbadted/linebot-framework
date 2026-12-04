@@ -11,6 +11,10 @@
  * 能用的條件（兩道都要過）：群組 /開通 sop（groups.json）＋ config/sop.json 的 allowedGroupIds 有列；
  * 私訊不能問（私訊不受 groups.json 限制，家人私訊本來能用任何 plugin）。
  *
+ * 小帥主對話（Luna 的 company_docs 工具）走 POST /x/sop/ask：只收本機、帶 X-Sop-Internal: luna，
+ * 身分只認「電腦前中鍵」（via=pc）與「管理員 LINE 私訊」（via=line，caller=line-U…），其餘拒絕。
+ * 紀錄寫同一張 sop_qa_log，group_id 填 luna:pc／luna:line。
+ *
  * 資料：
  *   data/kb/sop-kb.db  知識庫（唯讀，只含公司文件，由 bin/sop-kb-sync.mjs 從 Windows 同步過來）
  *   data/sop.db        提問紀錄 sop_qa_log（框架給的 plugin 專屬 db）
@@ -25,6 +29,7 @@ import { fileURLToPath } from 'url';
 import { createRetriever } from './retriever.js';
 import { embedText } from './embed.js';
 import { answer, NOT_FOUND_TEXT } from './answer.js';
+import { checkInternalRequest } from './internal.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CONFIG_PATH = resolve(ROOT, 'config/sop.json');
@@ -41,6 +46,8 @@ const DEFAULTS = {
   perDoc: 3,
   model: 'haiku',
   maxTokens: 4000,
+  lunaEnabled: true,  // 小帥主對話（Luna company_docs 工具）能不能查；false 下一題就生效
+  lunaDaily: 40,      // 小帥那邊每天合計題數，不占群組／個人額度
 };
 // 估算費用用（Haiku 5.5 每百萬 token：輸入 $0.10、輸出 $0.50；中文約 1 字 ≈ 1 token）
 const PRICE = { haiku: [0.10, 0.50], sonnet: [2, 10] };
@@ -218,9 +225,17 @@ export async function handleAsk(question, ctx) {
     return { reply: OFFLINE_TEXT, result: 'error' };
   }
 
-  const t0 = Date.now();
   const name = await displayName(groupId, ctx.userId);
-  const row = { ...base, displayName: name };
+  const out = await runQuery(q, slot, { ...base, displayName: name }, cfg);
+  return { reply: out.text, result: out.result };
+}
+
+/**
+ * 已佔好名額之後的共用流程：探針自檢 → 檢索 → 回答 → 補紀錄。群組 /sop 與小帥主對話共用。
+ * @returns {Promise<{ text: string, result: string }>}
+ */
+async function runQuery(q, slot, row, cfg, { timeoutMs } = {}) {
+  const t0 = Date.now();
   try {
     const chk = await ensureChecked();
     if (!chk.ok) throw new Error(`知識庫停用：${chk.reason}`);
@@ -229,11 +244,14 @@ export async function handleAsk(question, ctx) {
     if (found.status === 'disabled') throw new Error(`知識庫停用：${found.reason}`);
     if (found.status === 'not_found') {
       finish(slot, { ...row, result: 'not_found', topCosine: found.topCosine, durationMs: Date.now() - t0, answerText: NOT_FOUND_TEXT });
-      return { reply: NOT_FOUND_TEXT, result: 'not_found' };
+      return { text: NOT_FOUND_TEXT, result: 'not_found' };
     }
 
     if (!state.llm?.generate) throw new Error('沒有可用的 LLM');
-    const ans = await answer({ question: q, hits: found.hits, llm: state.llm, model: cfg.model, maxTokens: cfg.maxTokens });
+    const ans = await answer({
+      question: q, hits: found.hits, llm: state.llm, model: cfg.model, maxTokens: cfg.maxTokens,
+      ...(timeoutMs ? { timeoutMs } : {}),
+    });
     finish(slot, {
       ...row,
       result: ans.status,
@@ -244,12 +262,70 @@ export async function handleAsk(question, ctx) {
       durationMs: Date.now() - t0,
       answerText: ans.text, // 實際送出的回覆，供管理者 /sop回答 抽查
     });
-    return { reply: ans.text, result: ans.status };
+    return { text: ans.text, result: ans.status };
   } catch (err) {
     console.error(`[sop] ask failed: ${err.message}`);
     finish(slot, { ...row, result: 'error', error: err.message, durationMs: Date.now() - t0, answerText: OFFLINE_TEXT });
-    return { reply: OFFLINE_TEXT, result: 'error' };
+    return { text: OFFLINE_TEXT, result: 'error' };
   }
+}
+
+const LINE_DM_CALLER = /^line-(U[0-9a-f]{32})$/;
+
+/**
+ * 小帥主對話（Luna company_docs 工具）來問。
+ * via='pc'：電腦前中鍵（Luna 端用 entry==='pc' 判斷）；via='line'：caller 必須是管理員的 LINE 私訊 session。
+ * @returns {Promise<{ status: 'answered'|'not_found'|'denied'|'invalid'|'limited'|'error', text: string }>}
+ */
+export async function handleInternalAsk({ question, via, caller } = {}) {
+  const cfg = state.config = loadConfig();
+  if (!cfg.enabled || !cfg.lunaEnabled) return { status: 'denied', text: '' };
+
+  let userId;
+  if (via === 'pc') {
+    userId = 'luna:pc';
+  } else if (via === 'line') {
+    const m = LINE_DM_CALLER.exec(String(caller || ''));
+    if (!m || !state.isAdmin(m[1])) return { status: 'denied', text: '' };
+    userId = m[1];
+  } else {
+    return { status: 'denied', text: '' };
+  }
+
+  const q = String(question || '').trim();
+  if (q.length < 4 || q.length > 200) return { status: 'invalid', text: '問題請寫 4～200 字。' };
+  if (!state.db) return { status: 'error', text: OFFLINE_TEXT };
+
+  const groupId = `luna:${via}`;
+  const base = { userId, groupId, question: q };
+  const lunaToday = state.db.get(
+    `SELECT COUNT(*) AS n FROM sop_qa_log WHERE group_id LIKE 'luna:%' AND result IN ${COUNTED} AND date(created_at) = date('now','+8 hours')`
+  )?.n || 0;
+  if (lunaToday >= cfg.lunaDaily) {
+    log({ ...base, result: 'limited', error: 'luna-daily' });
+    return { status: 'limited', text: `今天查公司文件的 ${cfg.lunaDaily} 題用完了，明天再查。` };
+  }
+  let slot;
+  try {
+    slot = reserve(base);
+  } catch (err) {
+    console.error(`[sop] reserve failed: ${err.message}`);
+    return { status: 'error', text: OFFLINE_TEXT };
+  }
+  const displayName = via === 'pc' ? '小帥（電腦）' : '小帥（LINE）';
+  const out = await runQuery(q, slot, { ...base, displayName }, cfg, { timeoutMs: 18000 });
+  return { status: out.result, text: out.text };
+}
+
+/** POST /x/sop/ask 的處理（拆出來給測試直接打） */
+export async function internalAskRoute(req, res) {
+  const port = req.socket?.localPort;
+  if (checkInternalRequest(req, port)) return res.status(404).end();
+  const { question, via, caller } = req.body || {};
+  const t0 = Date.now();
+  const out = await handleInternalAsk({ question, via, caller });
+  console.log(`[sop] luna ${via} ${out.status} ${Date.now() - t0}ms`);
+  res.json(out);
 }
 
 // ── 管理者 ────────────────────────────────────────────
@@ -370,6 +446,16 @@ export default {
   ],
 
   schedules: [],
+
+  // 小帥主對話專用，只收本機（見 internal.js）
+  http: (router) => {
+    router.post('/ask', (req, res) => {
+      internalAskRoute(req, res).catch(err => {
+        console.error(`[sop] luna route failed: ${err.message}`);
+        if (!res.headersSent) res.status(500).json({ status: 'error', text: OFFLINE_TEXT });
+      });
+    });
+  },
 
   init: async (ctx) => {
     state.db = ctx.db;
