@@ -129,7 +129,8 @@ function finish(id, row) {
 
 function todayCount(where, param) {
   const row = state.db.get(
-    `SELECT COUNT(*) AS n FROM sop_qa_log WHERE ${where} = ? AND result IN ${COUNTED} AND date(created_at) = date('now','+8 hours')`,
+    // 小帥主對話（group_id=luna:*）的題數另計（lunaDaily），不吃群組／個人額度
+    `SELECT COUNT(*) AS n FROM sop_qa_log WHERE ${where} = ? AND group_id NOT LIKE 'luna:%' AND result IN ${COUNTED} AND date(created_at) = date('now','+8 hours')`,
     param
   );
   return row?.n || 0;

@@ -120,6 +120,11 @@ try {
   check('群組額度照常（2 題後擋）', g3.result === 'limited');
   check('群組額度滿了小帥照常', (await handleInternalAsk({ question: '發展基準檔案要怎麼做', via: 'pc' })).status === 'answered');
 
+  // 管理員用小帥問過（user_id=管理員）不能吃掉他在群組的個人額度
+  setCfg({ lunaDaily: 10, perUserDaily: 1, perGroupDaily: 99 });
+  const adminGroup = await handleAsk('SQL 怎麼防注入', { userId: ADMIN, groupId: 'Cdept' });
+  check('管理員小帥題數不占群組個人額度', adminGroup.result === 'answered');
+
   setCfg({ lunaDaily: 10, lunaEnabled: false });
   check('lunaEnabled=false → denied', (await handleInternalAsk({ question: '發展基準檔案要怎麼做', via: 'pc' })).status === 'denied');
   setCfg({ lunaDaily: 10 });
