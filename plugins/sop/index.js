@@ -40,7 +40,7 @@ const DEFAULTS = {
   topK: 6,
   perDoc: 3,
   model: 'haiku',
-  maxTokens: 1500,
+  maxTokens: 4000,
 };
 // 估算費用用（Haiku 5.5 每百萬 token：輸入 $0.10、輸出 $0.50；中文約 1 字 ≈ 1 token）
 const PRICE = { haiku: [0.10, 0.50], sonnet: [2, 10] };

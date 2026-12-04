@@ -9,5 +9,5 @@
   "topK": 6,
   "perDoc": 3,
   "model": "haiku",
-  "maxTokens": 1500
+  "maxTokens": 4000
 }
